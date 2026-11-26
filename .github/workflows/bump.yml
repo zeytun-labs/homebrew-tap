@@ -1,0 +1,63 @@
+name: Bump Zeytun cask
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bump-zeytun
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Find the newest published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Newest non-draft release, including pre-releases (every Zeytun
+          # release so far is one), that ships an Apple Silicon DMG.
+          json=$(gh api repos/zeytun-labs/zeytun-app/releases --jq '
+            [.[] | select(.draft | not)
+                 | {tag: .tag_name,
+                    dmg: ([.assets[] | select(.name | test("_aarch64\\.dmg$"))][0])}
+                 | select(.dmg != null)][0]')
+          tag=$(jq -r .tag <<<"$json")
+          digest=$(jq -r '.dmg.digest // empty' <<<"$json")
+          url=$(jq -r .dmg.browser_download_url <<<"$json")
+          version=${tag#v}
+          if [[ "$digest" == sha256:* ]]; then
+            sha=${digest#sha256:}
+          else
+            sha=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)
+          fi
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$ ]] || { echo "unexpected tag $tag"; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "unexpected sha $sha"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Update the cask
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          current=$(sed -nE 's/^  version "([^"]+)"$/\1/p' Casks/zeytun.rb)
+          if [[ "$current" == "$VERSION" ]]; then
+            echo "Already at $VERSION"
+            exit 0
+          fi
+          sed -i -E "s/^  version \"[^\"]+\"$/  version \"$VERSION\"/; s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$SHA\"/" Casks/zeytun.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "zeytun $VERSION"
+          git push
