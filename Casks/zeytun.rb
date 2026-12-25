@@ -1,6 +1,6 @@
 cask "zeytun" do
-  version "0.2.5-beta"
-  sha256 "172076de2e131969850e6fa8481bfae0ae75bed7a08a03967df781a45bea4a87"
+  version "0.2.7-beta"
+  sha256 "68bbcb1174a9aacf7ae11338406f07e4e9fba76671dd9e98143bc246ed2e09af"
 
   url "https://github.com/zeytun-labs/zeytun-app/releases/download/v#{version}/Zeytun_#{version}_aarch64.dmg"
   name "Zeytun"
